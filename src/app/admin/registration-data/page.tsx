@@ -15,7 +15,7 @@ export default async function AdminRegistrationDataPage() {
     }),
     prisma.prospectiveMember.findMany({
       where: { memberId: { not: null } },
-      select: { id: true, memberId: true, namaLengkap: true, namaPanggilan: true, foto: true, masaBerlaku: true, region: true },
+      select: { id: true, memberId: true, namaLengkap: true, namaPanggilan: true, noWa: true, foto: true, masaBerlaku: true, region: true },
       orderBy: { namaLengkap: "asc" },
     }),
     getSiteProfile(),

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { createRegistrationData, updateRegistrationData, deleteRegistrationData, bulkCreateTagihan } from "@/lib/actions"
 import { ImageUpload } from "@/components/image-upload"
 import { MemberCard } from "@/components/member-card"
+import * as XLSX from "xlsx"
 
 interface RegistrationDataItem {
   id: string
@@ -33,6 +34,7 @@ interface Member {
   memberId: string | null
   namaLengkap: string
   namaPanggilan: string | null
+  noWa?: string | null
   foto: string | null
   masaBerlaku: string | null
   region: string | null
@@ -138,19 +140,27 @@ export function RegistrationDataManager({
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://xeniaclub.or.id"
 
 
-  // Region lookup: map memberId/id → region from the member list
-  const memberRegionMap = useMemo(() => {
-    const map = new Map<string, string | null>()
+  // Member lookup: map memberId/id → Member object
+  const memberMap = useMemo(() => {
+    const map = new Map<string, Member>()
     for (const m of members) {
-      if (m.memberId) map.set(m.memberId, m.region || null)
-      map.set(m.id, m.region || null)
+      if (m.memberId) map.set(m.memberId, m)
+      map.set(m.id, m)
     }
     return map
   }, [members])
 
-  const getRegionByItem = (item: RegistrationDataItem): string | null => {
+  const getMemberByItem = (item: RegistrationDataItem): Member | null => {
     if (!item.memberId) return null
-    return memberRegionMap.get(item.memberId) || null
+    return memberMap.get(item.memberId) || null
+  }
+
+  const getRegionByItem = (item: RegistrationDataItem): string | null => {
+    return getMemberByItem(item)?.region || null
+  }
+
+  const getHpByItem = (item: RegistrationDataItem): string | null => {
+    return getMemberByItem(item)?.noWa || null
   }
 
   // Fallback site profile in case it is null
@@ -188,7 +198,7 @@ export function RegistrationDataManager({
       masaBerlaku: null,
       region: regItem ? getRegionByItem(regItem) : null,
     }
-  }, [cardModalState, members, data, memberRegionMap])
+  }, [cardModalState, members, data, memberMap])
 
   // Find registration period for card modal
   const cardPeriod = cardModalState
@@ -400,7 +410,8 @@ export function RegistrationDataManager({
       result = result.filter(
         (d) =>
           (d.memberId || "").toLowerCase().includes(q) ||
-          d.namaMember.toLowerCase().includes(q)
+          d.namaMember.toLowerCase().includes(q) ||
+          (getHpByItem(d) || "").toLowerCase().includes(q)
       )
     }
     if (filterRegion) {
@@ -410,7 +421,7 @@ export function RegistrationDataManager({
       result = result.filter((d) => d.status === filterStatus)
     }
     return result
-  }, [data, filterPeriod, filterMemberId, filterRegion, filterStatus, memberRegionMap])
+  }, [data, filterPeriod, filterMemberId, filterRegion, filterStatus, memberMap])
 
   // Status summary for the currently filtered set (e.g. per region)
   const statusSummary = useMemo(() => {
@@ -475,6 +486,46 @@ export function RegistrationDataManager({
   function getInputDateValue(date: string | null) {
     if (!date) return ""
     return new Date(date).toISOString().split("T")[0]
+  }
+
+  function handleExportExcel() {
+    if (filteredData.length === 0) {
+      alert("Tidak ada data register yang cocok untuk diekspor.")
+      return
+    }
+
+    const rows = filteredData.map((item, idx) => ({
+      No: idx + 1,
+      Periode: item.registrationPeriod.period,
+      Biaya: item.biaya ?? "",
+      "ID Member": item.memberId || "",
+      "Nama Member": item.namaMember,
+      HP: getHpByItem(item) || "",
+      Region: getRegionByItem(item) || "",
+      "Tgl Tagihan": item.tanggalTagihan ? formatDate(item.tanggalTagihan) : "",
+      "Tgl Bayar": item.tanggalBayar ? formatDate(item.tanggalBayar) : "",
+      RegisLang: item.registrationPeriod?.regisLang || "Tidak",
+      Status: item.status,
+    }))
+
+    const ws = XLSX.utils.json_to_sheet(rows)
+    ws["!cols"] = [
+      { wch: 6 },   // No
+      { wch: 22 },  // Periode
+      { wch: 14 },  // Biaya
+      { wch: 14 },  // ID Member
+      { wch: 28 },  // Nama Member
+      { wch: 18 },  // HP
+      { wch: 20 },  // Region
+      { wch: 18 },  // Tgl Tagihan
+      { wch: 18 },  // Tgl Bayar
+      { wch: 12 },  // RegisLang
+      { wch: 20 },  // Status
+    ]
+
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, "Data Register")
+    XLSX.writeFile(wb, `Data_Register_DXIC_${new Date().toISOString().split("T")[0]}.xlsx`)
   }
 
   const editItem = editingId ? data.find((d) => d.id === editingId) : null
@@ -553,23 +604,37 @@ export function RegistrationDataManager({
               type="text"
               value={filterMemberId}
               onChange={(e) => setFilterMemberId(e.target.value)}
-              placeholder="Cari ID/Nama Member..."
+              placeholder="Cari ID/Nama/HP..."
               className="pl-9 pr-4 py-2 rounded-xl border border-gray-200 focus:ring-2 focus:ring-red-500 outline-none text-sm w-56"
             />
           </div>
         </div>
 
-        {!createOpen && !editingId ? (
+        <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => setCreateOpen(true)}
-            className="dxic-gradient text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:shadow-lg transition-all inline-flex items-center gap-2"
+            type="button"
+            onClick={handleExportExcel}
+            disabled={filteredData.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
-            Tambah Data Register
+            Export Excel
           </button>
-        ) : null}
+
+          {!createOpen && !editingId ? (
+            <button
+              onClick={() => setCreateOpen(true)}
+              className="dxic-gradient text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:shadow-lg transition-all inline-flex items-center gap-2"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+              </svg>
+              Tambah Data Register
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Buat Tagihan Masal */}
@@ -891,6 +956,7 @@ export function RegistrationDataManager({
                   <th className="text-left py-3.5 px-4 font-semibold text-gray-700">Biaya</th>
                   <th className="text-left py-3.5 px-4 font-semibold text-gray-700">ID Member</th>
                   <th className="text-left py-3.5 px-4 font-semibold text-gray-700">Nama Member</th>
+                  <th className="text-left py-3.5 px-4 font-semibold text-gray-700">HP</th>
                   <th className="text-left py-3.5 px-4 font-semibold text-gray-700 hidden md:table-cell">Region</th>
                   <th className="text-left py-3.5 px-4 font-semibold text-gray-700 hidden md:table-cell">Tgl Tagihan</th>
                   <th className="text-left py-3.5 px-4 font-semibold text-gray-700 hidden md:table-cell">Tgl Bayar</th>
@@ -916,6 +982,13 @@ export function RegistrationDataManager({
                     </td>
                     <td className="py-3 px-4">
                       <span className="text-gray-900">{item.namaMember}</span>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {getHpByItem(item) ? (
+                        <span className="font-mono text-xs text-gray-700">{getHpByItem(item)}</span>
+                      ) : (
+                        <span className="text-gray-300">—</span>
+                      )}
                     </td>
                     <td className="py-3 px-4 hidden md:table-cell">
                       {getRegionByItem(item) ? (
