@@ -151,13 +151,16 @@ NEED_NPM_INSTALL=false
 
 if [ "$FORCE_DEPLOY" = true ]; then
   NEED_NPM_INSTALL=true
+elif [ ! -d "node_modules/@tailwindcss/postcss" ]; then
+  echo -e "      ${C_YELLOW}Dependensi build (@tailwindcss/postcss) belum lengkap di server.${C_RESET}"
+  NEED_NPM_INSTALL=true
 elif echo "$CHANGED_FILES" | grep -qE '^package\.json$|^package-lock\.json$'; then
   NEED_NPM_INSTALL=true
 fi
 
 if [ "$NEED_NPM_INSTALL" = true ]; then
-  echo -e "      ${C_YELLOW}Perubahan dependensi terdeteksi. Menjalankan npm install...${C_RESET}"
-  npm install --no-audit --no-fund
+  echo -e "      ${C_YELLOW}Menjalankan npm install --include=dev...${C_RESET}"
+  npm install --include=dev --no-audit --no-fund
   echo -e "      ${C_GREEN}✅ npm install selesai${C_RESET}"
 else
   echo -e "      ${C_GREEN}✓ Tidak ada perubahan package.json, melewati npm install (hemat waktu).${C_RESET}"
